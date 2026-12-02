@@ -1,0 +1,52 @@
+x-app: &app
+  build: .
+  volumes: ["shared:/shared"]
+  environment:
+    ARTIFACTS_DIR: /shared
+    MODEL_PATH: /shared/model.joblib
+    INPUT_LOG: /shared/inputs.jsonl
+    MLFLOW_TRACKING_URI: file:/shared/mlruns
+
+services:
+  bootstrap:            # entraîne le modèle initial une seule fois
+    <<: *app
+    command: python -m src.train
+
+  api:
+    <<: *app
+    ports: ["8000:8000"]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  monitor:              # détection de dérive + réentraînement automatique
+    <<: *app
+    command: python -m src.monitor
+    ports: ["9100:9100"]
+    depends_on: [api]
+
+  traffic:              # clients simulés; la dérive démarre après SHIFT_AFTER secondes
+    <<: *app
+    command: python -m src.traffic http://api:8000
+    environment:
+      SHIFT_AFTER: "180"
+      SHIFT: "3"
+    depends_on: [api]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+
+volumes:
+  shared:

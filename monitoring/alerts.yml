@@ -1,0 +1,15 @@
+groups:
+  - name: model
+    rules:
+      - alert: DataDrift
+        expr: drift_share_features >= 0.3
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "Dérive détectée sur {{ $value | humanizePercentage }} des features"
+      - alert: ModelAccuracyLow
+        expr: model_recent_accuracy < 0.85
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Précision récente du modèle sous 85 %"
